@@ -14,8 +14,12 @@
   <depend>sensor_msgs</depend>
   <depend>std_srvs</depend>
   <depend>type_description_interfaces</depend>
+  <depend>eigen</depend>
+  <depend>tf2_ros</depend>
+  <depend>geometry_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_common</test_depend>
 
   <export>
