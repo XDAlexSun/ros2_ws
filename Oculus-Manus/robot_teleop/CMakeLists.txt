@@ -30,10 +30,10 @@ target_link_libraries(teleop_node PRIVATE
   rclcpp::rclcpp
   std_msgs::std_msgs
   sensor_msgs::sensor_msgs
-  sensor_msgs::sensor_msgs__rosidl_generator_cpp 
+  sensor_msgs::sensor_msgs__rosidl_generator_cpp
   std_srvs::std_srvs
   std_srvs::std_srvs__rosidl_generator_cpp
-  type_description_interfaces::type_description_interfaces   
+  type_description_interfaces::type_description_interfaces
 )
 
 install(
@@ -45,7 +45,7 @@ install(
 if(BUILD_TESTING)
   # plain-assert math test, registered as a CTest so `colcon test` runs it
   add_executable(test_retargeting test/test_retargeting.cpp)
-  target_include_directories(test_retargeting PRIVATE src) 
+  target_include_directories(test_retargeting PRIVATE src)
   add_test(NAME test_retargeting COMMAND test_retargeting)
 
   find_package(ament_lint_auto REQUIRED)
