@@ -18,6 +18,8 @@ from std_msgs.msg import Float64MultiArray
 
 CHAINS = [(0, 1, 2, 3, 4), (0, 5, 6, 7, 8), (0, 9, 10, 11, 12),
           (0, 13, 14, 15, 16), (0, 17, 18, 19, 20)]
+X_OFFSET = [0.045, 0.03, 0.0, -0.02, -0.03] #thumb, index, middle, ring, pinky
+
 BONE = 0.03  # metres
 
 
@@ -25,7 +27,8 @@ def make_landmarks(thetas):
     """thetas: 5 values (rad), one per finger. Returns 63 floats (21 landmarks x 3)."""
     pts = [[0.0, 0.0, 0.0] for _ in range(21)]
     for finger, chain in enumerate(CHAINS):
-        pts[chain[1]] = [0.0, BONE, 0.0]
+        x = X_OFFSET[finger]
+        pts[chain[1]] = [x, BONE, 0.0]
         y, z, heading = BONE, 0.0, 0.0
         for k in range(2, 5):
             heading += thetas[finger]
