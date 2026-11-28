@@ -3,11 +3,18 @@
 Publishes a synthetic hand on /hand/world_landmarks so teleop + simulation can be tested
 with NO camera. Fingers slowly open and close, each with a small phase offset.
 
-Geometry: first bone (wrist -> MCP) is straight along +y; each following bone is bent by
-`theta` more than the one before, in the y-z plane. The teleop node therefore measures
-theta at every joint, and its summed curl is 3*theta. Sweeping theta over 0.1 .. 1.25 rad
-gives curl 0.3 .. 3.75, matching the default calibration (curl_open 0.3, curl_closed 3.8),
-so no calibration is needed for this test.
+The hand is generated from joint angles with the same forward kinematics as
+robot_teleop/src/kinematics.hpp, so the retargeting chain can be checked end to end:
+landmarks -> palm frame -> fingertip target -> IK -> joint angles must give the angles back.
+
+Geometry (palm frame: x across the palm toward the index finger, y toward the back of the hand,
+z toward the fingers). Every finger joint rotates about x; a positive angle curls the finger
+toward -y (the palm side):
+    knuckle = (x_f, 0, KNUCKLE_Z)
+    each link k points along (0, -sin(phi_k), cos(phi_k)),  phi_k = q1 + ... + qk
+The palm frame is then mapped into the camera frame as (x, y, z) -> (x, z, -y), the same
+rotation palm_frame.hpp recovers, so the camera frame looks like the old fake hand (fingers
+along +y, curling toward +z).
 """
 
 import math
@@ -16,25 +23,52 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float64MultiArray
 
-CHAINS = [(0, 1, 2, 3, 4), (0, 5, 6, 7, 8), (0, 9, 10, 11, 12),
-          (0, 13, 14, 15, 16), (0, 17, 18, 19, 20)]
-X_OFFSET = [0.045, 0.03, 0.0, -0.02, -0.03] #thumb, index, middle, ring, pinky
+# Link lengths (m) per finger, in the order index, middle, ring, pinky, and the DIP/PIP coupling.
+# These must match robot_teleop/src/kinematics.hpp (checked by scripts/check_urdf_constants.py).
+FINGER_LEN = [(0.05, 0.045, 0.035), (0.055, 0.048, 0.036),
+              (0.05, 0.045, 0.032), (0.045, 0.036, 0.028)]
+DIP_COUPLING = 2.0 / 3.0
 
-BONE = 0.03  # metres
+KNUCKLE_X = [0.03, 0.0, -0.02, -0.03]   # sideways knuckle position (m)
+KNUCKLE_Z = 0.09                        # wrist -> knuckle distance along the fingers (m)
+KNUCKLE_LANDMARK = [5, 9, 13, 17]       # MediaPipe index of each knuckle
+
+Q1_MAX = 1.2   # knuckle angle at full curl (rad)
+Q2_MAX = 1.4   # PIP angle at full curl (rad); DIP follows via DIP_COUPLING
+
+# Thumb is not modelled yet: a fixed pose in the palm frame (x, y, z).
+THUMB = [(0.035, 0.0, 0.02), (0.055, 0.0, 0.045), (0.07, 0.0, 0.065), (0.08, 0.0, 0.085)]
 
 
-def make_landmarks(thetas):
-    """thetas: 5 values (rad), one per finger. Returns 63 floats (21 landmarks x 3)."""
+def palm_to_camera(x, y, z):
+    """Map a palm-frame point into the camera frame."""
+    return [x, z, -y]
+
+
+def finger_points(finger, q1, q2):
+    """Palm-frame positions of knuckle, PIP, DIP and fingertip for one finger."""
+    lengths = FINGER_LEN[finger]
+    angles = (q1, q2, DIP_COUPLING * q2)
+    x, y, z = KNUCKLE_X[finger], 0.0, KNUCKLE_Z
+    points = [(x, y, z)]
+    phi = 0.0
+    for length, angle in zip(lengths, angles):
+        phi += angle
+        y -= length * math.sin(phi)
+        z += length * math.cos(phi)
+        points.append((x, y, z))
+    return points
+
+
+def make_landmarks(curls):
+    """curls: 4 values in [0, 1] (index..pinky). Returns 63 floats (21 landmarks x 3)."""
     pts = [[0.0, 0.0, 0.0] for _ in range(21)]
-    for finger, chain in enumerate(CHAINS):
-        x = X_OFFSET[finger]
-        pts[chain[1]] = [x, BONE, 0.0]
-        y, z, heading = BONE, 0.0, 0.0
-        for k in range(2, 5):
-            heading += thetas[finger]
-            y += BONE * math.cos(heading)
-            z += BONE * math.sin(heading)
-            pts[chain[k]] = [0.0, y, z]
+    for finger, curl in enumerate(curls):
+        base = KNUCKLE_LANDMARK[finger]
+        for k, p in enumerate(finger_points(finger, Q1_MAX * curl, Q2_MAX * curl)):
+            pts[base + k] = palm_to_camera(*p)
+    for k, p in enumerate(THUMB):
+        pts[1 + k] = palm_to_camera(*p)
     return [c for p in pts for c in p]
 
 
@@ -50,13 +84,12 @@ class FakeHandNode(Node):
 
     def tick(self):
         t = (self.get_clock().now() - self.t0).nanoseconds * 1e-9
-        thetas = []
-        for f in range(5):
+        curls = []
+        for f in range(4):
             phase = 2.0 * math.pi * (t / self.period - 0.08 * f)
-            s = 0.5 * (1.0 - math.cos(phase))          # 0..1
-            thetas.append(0.1 + s * (1.25 - 0.1))
+            curls.append(0.5 * (1.0 - math.cos(phase)))          # 0..1
         msg = Float64MultiArray()
-        msg.data = make_landmarks(thetas)
+        msg.data = make_landmarks(curls)
         self.pub.publish(msg)
 
 
